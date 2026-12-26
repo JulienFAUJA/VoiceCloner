@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="246" viewBox="0 0 1200 246" role="img" aria-labelledby="name">
+<title id="name">VoiceCloner · Studio vocal local · Windows · Français / English</title>
+<defs>
+ <linearGradient id="panel" x2="1" y2="0.3"><stop stop-color="#081f2f"/><stop offset="0.53" stop-color="#050911"/><stop offset="1" stop-color="#121126"/></linearGradient>
+ <linearGradient id="ink"><stop stop-color="#00efff"/><stop offset="0.58" stop-color="#779bff"/><stop offset="1" stop-color="#f85bca"/></linearGradient>
+</defs>
+<rect width="1200" height="246" fill="#050911"/>
+<path d="M36 9H1164L1191 36V210L1164 237H36L9 210V36Z" fill="url(#panel)" stroke="#17607a" stroke-width="2"/>
+<path d="M36 9H258 M9 52V210L36 237H102 M1080 237H1164L1191 210" fill="none" stroke="#00e5ff" stroke-width="3"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="66" y="66" font-size="17" font-weight="600" letter-spacing="5" fill="#92d7ed">STUDIO VOCAL LOCAL</text>
+<text x="62" y="145" font-size="75" font-weight="900" letter-spacing="-2" fill="#f3faff">VOICE<tspan fill="#00e5ff">CLONER</tspan></text>
+<text x="68" y="194" font-size="21" fill="#bed4e5">Windows  •  CPU / NVIDIA  •  Français / English</text>
+</g>
+<path d="M661 114v16 M666 112v20 M671 109v26 M676 101v42 M681 90v64 M686 88v68 M691 89v66 M696 77v90 M701 66v112 M706 83v78 M711 97v50 M716 75v94 M721 60v124 M726 87v70 M731 97v50 M736 56v132 M741 36v172 M746 69v106 M751 76v92 M756 38v168 M761 33v178 M766 75v94 M771 87v70 M776 64v116 M781 70v104 M786 100v44 M791 102v40 M796 85v74 M801 86v72 M806 95v54 M811 92v60 M816 87v70 M821 90v64 M826 96v52 M831 101v42 M836 106v32 M841 109v26 M846 113v18 M851 111v22 M856 101v42 M861 96v52 M866 98v48 M871 85v74 M876 61v122 M881 64v116 M886 84v76 M891 71v102 M896 46v152 M901 67v110 M906 99v46 M911 76v92 M916 44v156 M921 67v110 M926 92v60 M931 60v124 M936 32v180 M941 59v126 M946 82v80 M951 63v118 M956 56v132 M961 85v74 M966 103v38 M971 95v54 M976 95v54 M981 105v34 M986 106v32 M991 99v46 M996 96v52 M1001 94v56 M1006 93v58 M1011 94v56 M1016 95v54 M1021 100v44 M1026 105v34 M1031 101v42 M1036 97v50 M1041 105v34 M1046 102v40 M1051 75v94 M1056 63v118 M1061 81v82 M1066 76v92 M1071 40v164 M1076 40v164 M1081 80v84 M1086 80v84 M1091 45v154 M1096 55v134 M1101 96v52 M1106 87v70 M1111 50v144 M1116 58v128 M1121 86v72 M1126 74v96 M1131 53v138 M1136 68v108" stroke="url(#ink)" stroke-width="3" stroke-linecap="round"/>
+</svg>

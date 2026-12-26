@@ -1,0 +1,52 @@
+{
+  "chatter/ve.pt": [
+    "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/ve.pt",
+    5698626,
+    "4b16d836bc598509860f6fa068165a8bb5e9ac84f05582dfcf278a5a372879f1"
+  ],
+  "chatter/t3_mtl23ls_v2.safetensors": [
+    "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/t3_mtl23ls_v2.safetensors",
+    2143989752,
+    "b1237586127ce98e7800a68e49938eb5092846862aabcb6e17b2fda7889a6c75"
+  ],
+  "chatter/s3gen.pt": [
+    "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/s3gen.pt",
+    1057165844,
+    "9b9ff07e60b20c136e2b1b3d7563a24604e8d2c4c267888d1ee929dd0151d2a3"
+  ],
+  "chatter/grapheme_mtl_merged_expanded_v1.json": [
+    "https://huggingface.co/ResembleAI/chatterbox/resolve/5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18/grapheme_mtl_merged_expanded_v1.json",
+    69989,
+    "69632f47220a788a52ce2661d096453c5655e9bf25289d89a8d832c46ee07dbf"
+  ],
+  "speech/whisper-base/config.json": [
+    "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/config.json",
+    2309,
+    "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a"
+  ],
+  "speech/whisper-base/model.bin": [
+    "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/model.bin",
+    145217532,
+    "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9"
+  ],
+  "speech/whisper-base/tokenizer.json": [
+    "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/tokenizer.json",
+    2203239,
+    "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab"
+  ],
+  "speech/whisper-base/vocabulary.txt": [
+    "https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/vocabulary.txt",
+    459861,
+    "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+  ],
+  "speech/segmentation.tar.bz2": [
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+    6958444,
+    "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488"
+  ],
+  "speech/nemo_en_titanet_small.onnx": [
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx",
+    40257283,
+    "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e"
+  ]
+}
