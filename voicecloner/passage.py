@@ -28,20 +28,35 @@ class _Envelope(QRunnable):
         self.result = _Result()
         self.cancelled = False
 
-    def run(self):
+    def _read_peaks(self, stream, peaks):
+        from .native_audio import pcm_peaks, peak_bins
+
+        if pcm_peaks(stream, peaks, lambda: self.cancelled):
+            return
         import numpy as np
         import soundfile as sf
 
+        stream.seek(0)
+        peaks.fill(0)
+        with sf.SoundFile(stream) as wav:
+            size = len(wav)
+            for data in wav.blocks(blocksize=65536, dtype="float32", always_2d=True):
+                if self.cancelled:
+                    return
+                end = wav.tell()
+                if peak_bins(data, end - len(data), size, peaks):
+                    continue
+                positions = np.arange(end - len(data), end, dtype=np.int64)
+                bins = positions * len(peaks) // size
+                np.maximum.at(peaks, bins, np.abs(data).max(axis=1))
+
+    def run(self):
+        import numpy as np
+
         peaks = np.zeros(1600, dtype=np.float32)
         try:
-            with self.path.open("rb") as stream, sf.SoundFile(stream) as wav:
-                size = len(wav)
-                for data in wav.blocks(blocksize=65536, dtype="float32", always_2d=True):
-                    if self.cancelled:
-                        return
-                    positions = np.arange(wav.tell() - len(data), wav.tell(), dtype=np.int64)
-                    bins = positions * len(peaks) // size
-                    np.maximum.at(peaks, bins, np.abs(data).max(axis=1))
+            with self.path.open("rb") as stream:
+                self._read_peaks(stream, peaks)
         except (OSError, ValueError, RuntimeError):
             return
         if not self.cancelled:

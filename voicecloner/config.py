@@ -12,6 +12,18 @@ HOME = (
 )
 MODELS = Path(os.environ.get("VC_MODELS") or HOME / "models").resolve()
 THREADS = max(1, min(12, int(os.environ.get("VC_THREADS") or 1)))
+SPEECH_THREADS = THREADS if os.getenv("VC_THREADS") else min(4, os.cpu_count() or 1)
+
+
+def speech_acceleration():
+    return os.environ.get("VC_NATIVE_SPEECH") != "0"
+
+
+def can_preload(online, precise, device, install_speech):
+    return (
+        online and precise and device == "cpu" and not install_speech
+        and SPEECH_THREADS == 4 and speech_acceleration()
+    )
 
 
 def setup():
@@ -41,6 +53,13 @@ def uid():
 def digest(path):
     with open(path, "rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def staged_digest(stream):
+    """Read back the bytes actually staged, reusing the original open handle."""
+    stream.flush()
+    stream.seek(0)
+    return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def write_json(path, data):

@@ -22,6 +22,10 @@ __pycache__/
 .venv*/
 .env*
 .pytest_cache/
+docs/rapports/
+voicecloner/_native/*
+!voicecloner/_native/voicecloner_audio.dll
+!voicecloner/_native/voicecloner_turns.dll
 dist/
 *.log
 *.part

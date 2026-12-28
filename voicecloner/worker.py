@@ -1,10 +1,9 @@
 import json
 import sys
-import traceback
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
 
-from . import media, models
+from . import config, media
 from .config import HOME, uid
 from .library import Library, copy_checked
 
@@ -30,6 +29,8 @@ def dispatch(request, report):
     if op == "probe":
         return media.probe(**request)
     if op == "install":
+        from . import models
+
         return models.install(report=report, **request)
     if op in {"import_batch", "validate", "assemble", "clone"}:
         return getattr(lib, op)(report=report, **request)
@@ -61,6 +62,20 @@ def dispatch(request, report):
     raise ValueError(op)
 
 
+def _import_cores(request):
+    """Affinity belongs to the single-use worker, never the desktop or a Library caller."""
+    if request.get("op") == "import_batch" and config.can_preload(
+        str(request.get("source", "")).startswith(("https://", "http://")),
+        request.get("precise", True),
+        request.get("device", "cpu"),
+        request.get("install_speech", False),
+    ):
+        from .cores import physical
+
+        return physical(config.SPEECH_THREADS)
+    return nullcontext()
+
+
 def main(persistent=False):
     def event(**fields):
         print(json.dumps(fields), file=sys.__stdout__, flush=True)
@@ -71,9 +86,12 @@ def main(persistent=False):
                 request = json.loads(line)
                 if persistent and request.get("op") not in {"warmup", "clone", "convert", "tts"}:
                     raise ValueError("Invalid voice operation")
-                result = dispatch(request, lambda n, msg: event(progress=int(n), message=msg))
+                with _import_cores(request):
+                    result = dispatch(request, lambda n, msg: event(progress=int(n), message=msg))
                 event(result=result)
             except Exception as exc:  # noqa: BLE001 - Serialize every library error at the process boundary.
+                import traceback
+
                 traceback.print_exc()
                 event(error=str(exc) or type(exc).__name__)
                 return 1

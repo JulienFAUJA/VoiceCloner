@@ -17,11 +17,37 @@ $python = "$runtime\cpu\Scripts\python.exe"
 3. Les tests de base utilisent des sons temporaires. Pour la lecture réelle, les boîtes de dialogue ou les modèles, suivez la [recette détaillée](RECETTE.md). Utilisez des voix synthétiques de test ou des sources explicitement autorisées.
 4. Si vous modifiez l’interface, vérifiez les deux langues, la navigation au clavier et les états vides. Joignez une capture sans nom personnel ni chemin privé.
 
+## Accélération audio facultative
+
+Les [deux DLL Windows x64](voicecloner/_native) sont fournies avec les sources. Vous pouvez les tester sans compilateur, dans le terminal configuré ci-dessus.
+
+```powershell
+$env:VC_TEST_NATIVE = '1'
+$env:CUDA_VISIBLE_DEVICES = '-1'
+& $python -s -X utf8 -m unittest discover -s tests -v
+```
+
+Le test du format `.vcln` utilise des tenseurs artificiels sur CPU. Les tests de lecture et les essais sur modèles restent séparés. Pour tester le repli, retirez `VC_TEST_NATIVE` de l’environnement du terminal et relancez les tests avec `VC_NATIVE_AUDIO=0` et `VC_NATIVE_SPEECH=0`.
+
+### Recompiler dans un répertoire neuf
+
+Le [script](native/build.ps1) utilise GCC MinGW-w64 x86_64 et ne télécharge rien. Pour reconstruire [audio.c](native/audio.c) seul, omettez les paramètres `-Python` et `-OnnxInclude`. Pour [turns.c](native/turns.c), utilisez aussi la roue Windows `sherpa-onnx` 2.0.3 installée dans le Python de VoiceCloner et le fichier Microsoft [onnxruntime_c_api.h v1.18.1](https://raw.githubusercontent.com/microsoft/onnxruntime/v1.18.1/include/onnxruntime/core/session/onnxruntime_c_api.h) dans un dossier de compilation séparé. Le script contrôle les empreintes des deux en-têtes.
+
+```powershell
+$sortie = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N'))
+./native/build.ps1 -OutputDirectory $sortie -Python $python -OnnxInclude $dossierEntete
+Get-FileHash "$sortie/*.dll", "./voicecloner/_native/*.dll"
+```
+
+Définissez `$dossierEntete` avec le chemin du dossier qui contient l’en-tête Microsoft. Sans `-OutputDirectory`, le script cible `voicecloner/_native` et conserve un exemplaire `.bak` de chaque DLL qu’il remplace. Une DLL déjà chargée par Windows peut rester verrouillée. La [procédure de mesure](docs/PERFORMANCE.md) précise les versions vérifiées, les empreintes et le test global avec deux voix synthétiques.
+
 ## Où intervenir ?
 
 | Sujet | Source | Essai conseillé |
 |---|---|---|
 | Import et découpage | [media.py](voicecloner/media.py), [speech.py](voicecloner/speech.py) | Vidéo locale avec pauses et chevauchement |
+| Traitement CPU | [native_audio.py](voicecloner/native_audio.py), [audio.c](native/audio.c) | [Parité avec FFmpeg et NumPy](tests/test_native_audio.py), absence et désactivation de la DLL |
+| Analyse de la parole | [fast_diar.py](voicecloner/fast_diar.py), [turns.c](native/turns.c), [preload.py](voicecloner/preload.py) | [Tours et transcription](tests/test_native_speech.py), [chargement et annulation](tests/test_speech_preload.py) |
 | Classement et reprise | [library.py](voicecloner/library.py) | Interrompre, reprendre, corriger et valider deux fois |
 | Interface et traduction | [ui.py](voicecloner/ui.py), [widgets.py](voicecloner/widgets.py), [cyber.py](voicecloner/cyber.py) | Parcours Qt en français et anglais |
 | Voix et échange | [engine.py](voicecloner/engine.py), [exchange.py](voicecloner/exchange.py) | [Format .vcln](docs/VCLN.md), import et changement de voix |

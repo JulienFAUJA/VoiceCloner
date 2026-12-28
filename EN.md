@@ -1,4 +1,4 @@
-# VoiceCloner  ·  v0.6.0b7  ·  English guide
+# VoiceCloner  ·  v0.8.0b9  ·  English guide
 
 [Français](README.md)　·　[Illustrated tutorial](#illustrated-tutorial)　·　[Share a voice](#share-a-voice)
 
@@ -161,6 +161,10 @@ For an existing version, choose **Saved voices → Edit voice…**. Pick, replac
 ## Performance
 
 The NVIDIA build uses CUDA for Chatterbox when available. It also tries GPU transcription with Whisper. Speaker detection runs on CPU. Check the extraction panel to see which device is transcribing.
+
+VoiceCloner includes two [Windows x64 DLLs and their C sources](CONTRIBUTING.md#accélération-audio-facultative). They speed up WAV assembly, resampling, silence detection, waveform peaks and CPU speaker detection. The speaker DLL handles clips longer than 10 seconds and up to 10 minutes with one to four threads. Each unsupported stage falls back automatically.
+
+In **Sentences and speakers** mode on CPU, VoiceCloner can load already installed models during retrieval and transcribe up to four turns at a time in the original order. This uses more memory. Set `CT2_CPU_ALLOCATOR_CACHE_MB=0` to reduce retained memory or `VC_THREADS` to limit parallelism. Set both `VC_NATIVE_AUDIO=0` and `VC_NATIVE_SPEECH=0` before launch to use FFmpeg, the original diarizer and serial transcription. See [measurements and limitations](docs/PERFORMANCE.md) for a synthetic dialogue served over local HTTP.
 
 Opening **Voices** with a reference or **Studio** with a saved voice starts loading Chatterbox in the background. The first request can still take time. The app reuses the loaded model and releases it after five idle minutes. The text model loads on the first synthesis request.
 

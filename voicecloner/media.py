@@ -3,15 +3,15 @@
 import json
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
-import threading
 import wave
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .config import can_preload, staged_digest
 from .progress import stage
 
 AUDIO_SUFFIXES = {".wav", ".mp3"}
@@ -86,6 +86,8 @@ def _speech_ranges(lines: Iterator[bytes], duration_us: int) -> list[tuple[int, 
 
 
 def run(args):
+    import subprocess
+
     p = subprocess.run(
         args,
         stdin=subprocess.DEVNULL,
@@ -104,6 +106,9 @@ FF = ["ffmpeg", "-v", "error", "-nostdin", "-n", "-xerror"]
 
 def run_progress(args, consume):
     """Stream tool telemetry without mixing diagnostics into worker stdout."""
+    import subprocess
+    import threading
+
     with (
         tempfile.TemporaryFile() as log,
         subprocess.Popen(
@@ -193,6 +198,12 @@ def download(url, folder, report):
 def probe_data(path):
     if not Path(path).is_file():
         raise FileNotFoundError(str(path))
+    if Path(path).suffix.lower() == ".wav":
+        from .native_audio import probe_pcm
+
+        info = probe_pcm(path)
+        if info is not None:
+            return info
     data = json.loads(
         run(
             [
@@ -306,10 +317,16 @@ def pcm_preview(path, dest, start, seconds, cancelled):
 def concatenate(sources, dest, report):
     if not sources or dest.exists():
         raise ValueError("Vérifiez la sélection et la sortie / Check input and output")
-    with wave.open(str(dest), "wb") as target:
+    from .native_audio import prepared_clips
+
+    with wave.open(str(dest), "wb") as target, prepared_clips(sources) as prepared:
         target.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
         for index, src in enumerate(sources):
             report(index * 100 // len(sources), src.name)
+            converted = next(prepared)
+            if converted is not None:
+                target.writeframesraw(converted)
+                continue
             if copy_pcm(src, target):
                 continue
             data = run(
@@ -337,20 +354,26 @@ def concatenate(sources, dest, report):
 
 
 def analyze(path, duration, precise, report, speakers=0, language=None, device="cpu"):
+    from .native_audio import silence_ranges, speech_samples
+
     if precise:
         import numpy as np
 
         from .speech import precise_ranges
 
-        raw = run(FF + ["-i", str(path), "-ar", "16000", "-f", "s16le", "pipe:1"])
-        return precise_ranges(
-            np.frombuffer(raw, "<i2").astype("float32") / 32768, report, speakers, language, device
-        )
-    filters = r"silencedetect=n=-35dB:d=0.6,ametadata=mode=print:file='pipe\:1'"
-    raw = run(FF + ["-progress", "pipe:1", "-i", str(path), "-af", filters, "-f", "null", "-"])
-    return [
-        {"start_us": a, "end_us": b} for a, b in _speech_ranges(iter(raw.splitlines()), round(duration * 1e6))
-    ], []
+        samples = speech_samples(path)
+        if samples is None:
+            raw = run(FF + ["-i", str(path), "-ar", "16000", "-f", "s16le", "pipe:1"])
+            samples = np.frombuffer(raw, "<i2").astype("float32")
+            samples *= 1 / 32768
+            del raw
+        return precise_ranges(samples, report, speakers, language, device)
+    ranges = silence_ranges(path, duration)
+    if ranges is None:
+        filters = r"silencedetect=n=-35dB:d=0.6,ametadata=mode=print:file='pipe\:1'"
+        raw = run(FF + ["-progress", "pipe:1", "-i", str(path), "-af", filters, "-f", "null", "-"])
+        ranges = _speech_ranges(iter(raw.splitlines()), round(duration * 1e6))
+    return [{"start_us": a, "end_us": b} for a, b in ranges], []
 
 
 def trim_audio(path, percent, report):
@@ -373,6 +396,15 @@ def trim_audio(path, percent, report):
     return frames / rate
 
 
+def _prepare_speech(online, precise, device, install_speech):
+    # Keep model and array imports off the simple PCM and silence paths.
+    if can_preload(online, precise, device, install_speech):
+        from .preload import prepare
+
+        return prepare()
+    return nullcontext()
+
+
 def extract(
     folder,
     source,
@@ -387,39 +419,42 @@ def extract(
     install_speech=False,
     percent=100,
     device="cpu",
+    fingerprints=None,
 ):
     if type(percent) is not int or not 1 <= percent <= 100:
         raise ValueError("Pourcentage attendu / Expected percentage (1–100)")
-    if source.startswith(("https://", "http://")):
-        stage(report, "download")
-        path, label = download(source, folder, report)
-    else:
-        path, label = Path(source).resolve(), Path(source).name
-    stage(report, "probe")
-    info = probe_data(path)
-    if track < 0 or track >= len(info["streams"]):
-        raise ValueError("Piste invalide / Bad track")
-    audio = folder / "Source" / "audio.wav"
-    audio.parent.mkdir()
-    try:
-        length = float(info["streams"][track].get("duration") or info.get("format", {}).get("duration", 0))
-    except (TypeError, ValueError):
-        length = 0
-    expected = max(0, length - start)
-    if seconds:
-        expected = min(expected or seconds, seconds)
-    duration = decode(path, audio, track, start, seconds, report=report, duration=expected)
-    if percent < 100:
-        duration = trim_audio(audio, percent, report)
-    if source.startswith(("https://", "http://")):
-        path.unlink()
-    if precise and install_speech:
-        from .models import install
+    online = source.startswith(("https://", "http://"))
+    with _prepare_speech(online, precise, device, install_speech):
+        if online:
+            stage(report, "download")
+            path, label = download(source, folder, report)
+        else:
+            path, label = Path(source).resolve(), Path(source).name
+        stage(report, "probe")
+        info = probe_data(path)
+        if track < 0 or track >= len(info["streams"]):
+            raise ValueError("Piste invalide / Bad track")
+        audio = folder / "Source" / "audio.wav"
+        audio.parent.mkdir()
+        try:
+            length = float(info["streams"][track].get("duration") or info.get("format", {}).get("duration", 0))
+        except (TypeError, ValueError):
+            length = 0
+        expected = max(0, length - start)
+        if seconds:
+            expected = min(expected or seconds, seconds)
+        duration = decode(path, audio, track, start, seconds, report=report, duration=expected)
+        if percent < 100:
+            duration = trim_audio(audio, percent, report)
+        if online:
+            path.unlink()
+        if precise and install_speech:
+            from .models import install
 
-        stage(report, "models")
-        install("speech", lambda n, name: stage(report, "models", min(n, 99), file=Path(name).name))
-    stage(report, "loading" if precise else "silence", duration=duration)
-    rows, overlaps = analyze(audio, duration, precise, report, speakers, language, device)
+            stage(report, "models")
+            install("speech", lambda n, name: stage(report, "models", min(n, 99), file=Path(name).name))
+        stage(report, "loading" if precise else "silence", duration=duration)
+        rows, overlaps = analyze(audio, duration, precise, report, speakers, language, device)
     # Resampling the 24 kHz WAV to 16 kHz can pad the last analysis frame.
     # Keep both the manifest and excluded intervals inside the selected PCM.
     end_us = round(duration * 1_000_000)
@@ -435,9 +470,12 @@ def extract(
             if not data:
                 raise ValueError("Audio vide / Empty audio")
             name = f"Phrase-{i:04d}.wav"
-            with wave.open(str(folder / name), "wb") as out:
-                out.setparams((1, 2, rate, 0, "NONE", ""))
-                out.writeframes(data)
+            with (folder / name).open("w+b") as stream:
+                with wave.open(stream, "wb") as out:
+                    out.setparams((1, 2, rate, 0, "NONE", ""))
+                    out.writeframes(data)
+                if fingerprints is not None:
+                    fingerprints[name] = staged_digest(stream)
             row.update(
                 path=name,
                 source=label,

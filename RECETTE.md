@@ -1,4 +1,12 @@
-# Recette locale de VoiceCloner v0.6.0b7
+# Recette locale de VoiceCloner v0.8.0b9
+
+## Import et classement sur CPU du 28 décembre 2026
+
+Sur le dialogue synthétique de 31,37 s, la médiane de six paires à quatre fils passe de **23,31 s à 12,75 s**. Les [mesures de la v0.8.0b9](docs/PERFORMANCE.md) couvrent la récupération HTTP locale, l’extraction, la détection des locuteurs, la transcription et le classement jusqu’à la réouverture de la bibliothèque. Le rapport détaille la parité avec la v0.6.0b7, la consommation de mémoire, les replis et les exclusions. Le réseau YouTube et les temps de décision humaine restent hors mesure.
+
+La v0.7.0b8 a d’abord accéléré la préparation d’une référence de 72 extraits. Ce test distinct incluait le démarrage du processus isolé, l’assemblage, l’écriture, la réouverture, les crêtes et le WAV de préécoute. Les essais suivants ont ajouté les modèles de parole et le classement à partir d’un lien local. Les scénarios ci-dessous décrivent les recettes des versions antérieures.
+
+## Historique de la version v0.6.0b7
 
 Essais Windows du 26 décembre 2026. La première étape v0.1.0b1 a servi à valider le traitement audio. La version v0.2.0b2 ajoute l’interface CyberFlux autonome, les noms et images par version vocale, la modification et l’affichage du niveau sonore. Elle a rouvert la bibliothèque d’essai existante sans recréer les voix.
 

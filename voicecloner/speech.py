@@ -3,13 +3,13 @@
 import os
 import re
 from collections import Counter, defaultdict
+from contextlib import closing
 from math import isfinite
 
-from .config import MODELS, THREADS
-from .models import require
+from .config import MODELS, SPEECH_THREADS as _SPEECH_THREADS, speech_acceleration
+from .preload import configure_cpu, recognizer as obtain, require
 from .progress import stage
 
-_SPEECH_THREADS = THREADS if os.getenv("VC_THREADS") else min(4, os.cpu_count() or 1)
 _RATE = 16000
 _MIN_SAMPLES = _RATE // 5
 _END = re.compile(r"""[.!?…][»"'’”)\]]*$""")
@@ -96,6 +96,8 @@ def _whisper_cuda():
 
 def precise_ranges(samples, report, speakers=0, language=None, device="cpu"):
     require("speech")
+    if device == "cpu":
+        configure_cpu()
     import sherpa_onnx as sherpa
     from faster_whisper import WhisperModel
 
@@ -123,6 +125,27 @@ def precise_ranges(samples, report, speakers=0, language=None, device="cpu"):
 
 
 def _speaker_turns(samples, context, sherpa, diarization_model, embedding, speakers, excluded):
+    stage(context, "speakers")
+    reported = -1
+
+    def notify(done, total):
+        nonlocal reported
+        if done > reported:
+            stage(context, "speakers", 100 * done / max(total, 1), done=done, total=total)
+            reported = done
+
+    if speech_acceleration():
+        from . import fast_diar
+
+        try:
+            segments = fast_diar.run(
+                samples, sherpa, diarization_model, embedding, speakers, notify, _SPEECH_THREADS
+            )
+        except fast_diar.Unavailable:
+            pass
+        else:
+            return exclusive_turns(segments, len(samples), excluded)
+
     config = sherpa.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa.OfflineSpeakerSegmentationModelConfig(
             pyannote=sherpa.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(diarization_model)),
@@ -141,13 +164,12 @@ def _speaker_turns(samples, context, sherpa, diarization_model, embedding, speak
     def progress(done, total):
         nonlocal cancellation
         try:
-            stage(context, "speakers", 100 * done / max(total, 1), done=done, total=total)
+            notify(done, total)
             return 0
         except Exception as error:  # noqa: BLE001 - Re-raise outside the native callback.
             cancellation = error
             return 1
 
-    stage(context, "speakers")
     segments = diarizer.process(samples, callback=progress).sort_by_start_time()
     if cancellation is not None:
         raise cancellation
@@ -155,23 +177,83 @@ def _speaker_turns(samples, context, sherpa, diarization_model, embedding, speak
     return exclusive_turns(segments, len(samples), excluded)
 
 
+def _transcripts(model, samples, turns, language, lanes):
+    def one(turn):
+        begin, end, _ = turn
+        segments, _ = model.transcribe(
+            samples[begin:end],
+            language=language,
+            beam_size=3,
+            word_timestamps=True,
+            condition_on_previous_text=False,
+        )
+        return segments
+
+    if lanes == 1:
+        yield from map(one, turns)
+        return
+    from concurrent.futures import ThreadPoolExecutor
+    from itertools import islice
+
+    # transcribe() prepares mel features immediately. Its returned iterator
+    # starts the encoder on first consumption. Keep BLAS and CT2 disjoint.
+    cursor = iter(turns)
+    with ThreadPoolExecutor(max_workers=lanes) as pool:
+        while items := list(islice(cursor, lanes)):
+            streams = []
+            error = None
+            for item in items:
+                try:
+                    streams.append(pool.submit(one, item).result())
+                except Exception as exc:  # Present errors in turn order, including earlier decoding errors.
+                    error = exc
+                    break
+            tasks = [pool.submit(list, segments) for segments in streams]
+            try:
+                for task in tasks:
+                    yield task.result()
+            finally:
+                for task in tasks:
+                    task.cancel()
+            if error is not None:
+                raise error
+
+
 def _recognize_turns(samples, turns, whisper, WhisperModel, context, language, device="cpu"):
     if not turns:
         return []
     stage(context, "whisper", speakers=len({t[2] for t in turns}), count=len(turns), device=device)
-    recognizer = WhisperModel(
-        str(whisper),
+    lanes = 1
+    if device == "cpu" and speech_acceleration():
+        lanes = min(_SPEECH_THREADS, len(turns), 4)
+    options = dict(
         device=device,
         compute_type="float16" if device == "cuda" else "int8",
-        cpu_threads=_SPEECH_THREADS,
+        cpu_threads=_SPEECH_THREADS // lanes,
+        num_workers=lanes,
         local_files_only=True,
     )
+    try:
+        recognizer = obtain(WhisperModel, str(whisper), **options)
+    except (MemoryError, RuntimeError, OSError):
+        if lanes == 1:
+            raise
+        # A constrained CPU worker may only be able to allocate a single decoder.
+        require("speech")
+        lanes = 1
+        options.update(cpu_threads=_SPEECH_THREADS, num_workers=1)
+        recognizer = obtain(WhisperModel, str(whisper), **options)
     longest = max(turns, key=lambda turn: turn[1] - turn[0])
     sample_for_language = samples[longest[0] : min(longest[1], longest[0] + 30 * _RATE)]
     if not language:
         stage(context, "language")
         _, info = recognizer.transcribe(sample_for_language)
         language = info.language
+    with closing(_transcripts(recognizer, samples, turns, language, lanes)) as transcripts:
+        return _aligned_ranges(transcripts, turns, context, language, device)
+
+
+def _aligned_ranges(transcripts, turns, context, language, device):
     total = sum(end - begin for begin, end, _ in turns)
     done = 0
     ranges = []
@@ -184,13 +266,7 @@ def _recognize_turns(samples, turns, whisper, WhisperModel, context, language, d
             "limit": 100 * (done + end - begin) / total,
         }
         stage(context, "transcribe", 100 * done / total, **details)
-        transcript, _ = recognizer.transcribe(
-            samples[begin:end],
-            language=language,
-            beam_size=3,
-            word_timestamps=True,
-            condition_on_previous_text=False,
-        )
+        transcript = next(transcripts)
         words = []
         for segment in transcript:
             words.extend(segment.words or ())

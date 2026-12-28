@@ -28,6 +28,8 @@ The tutorial portraits remain the property of their respective rights holders an
 
 ## Bibliothèques et outils
 
+Les DLL Windows x64 de VoiceCloner sont fournies avec leurs sources et leur [script de compilation](native/build.ps1). [audio.c](native/audio.c) appelle à l’exécution les fonctions publiques de libswresample et libavutil fournies par PyAV `av` 18.1.1. [turns.c](native/turns.c) s’appuie sur les interfaces C publiques de [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.3) et [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/v1.18.1/include/onnxruntime/core/session/onnxruntime_c_api.h) pour utiliser les bibliothèques de la roue Sherpa installée. Les modèles et bibliothèques tiers restent séparés de ces deux DLL. Les en-têtes de compilation proviennent des projets respectifs et ne sont pas inclus dans le dépôt.
+
 Les fontes variables [Exo 2](https://github.com/google/fonts/tree/main/ofl/exo2) et [Orbitron](https://github.com/google/fonts/tree/main/ofl/orbitron) sont embarquées avec leurs licences SIL Open Font License 1.1 dans `voicecloner/assets`. Aucun jeu de portraits n’est fourni.
 
 [L’inventaire des 128 distributions Python](LIBRARIES.md) provient des métadonnées de l’installation CPU. Pour CUDA, torch et torchaudio ont le suffixe +cu124. Les fichiers de licence et notices installés avec les paquets font foi. Vérifier également les bibliothèques natives embarquées dans les roues. Pour llvmlite, consulter LICENSE et LICENSE.thirdparty.

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>v0.6.0b7</strong>　·　<a href="#tutoriel-en-images">Tutoriel en images</a>　·　<a href="EN.md">English guide</a>　·　<a href="CONTRIBUTING.md">Contribuer</a>　·　<a href="RECETTE.md">Essais et performances</a>　·　<a href="NOTICE.md">Crédits et licences</a>
+  <strong>v0.8.0b9</strong>　·　<a href="#tutoriel-en-images">Tutoriel en images</a>　·　<a href="EN.md">English guide</a>　·　<a href="CONTRIBUTING.md">Contribuer</a>　·　<a href="RECETTE.md">Essais et performances</a>　·　<a href="NOTICE.md">Crédits et licences</a>
 </p>
 
 # VoiceCloner
@@ -249,6 +249,13 @@ Le bouton **Réglages → Mes données** ouvre `%LOCALAPPDATA%\VoiceCloner` par 
 | VC_MODELS | Dossier parent des sous-dossiers speech et chatter |
 | VC_RUNTIME | Python, outils, environnements et cache de paquets privés |
 | VC_THREADS | Nombre de fils de calcul par moteur, de 1 à 12. Par défaut, jusqu’à 4 sur CPU et 1 pour piloter Chatterbox sur CUDA |
+| VC_NATIVE_AUDIO | `0` désactive la DLL de préparation audio |
+| VC_NATIVE_SPEECH | `0` rétablit la diarisation Sherpa et la transcription séquentielle sans chargement anticipé |
+| CT2_CPU_ALLOCATOR_CACHE_MB | `0` limite la mémoire conservée par le moteur de transcription CPU entre deux calculs |
+
+Les deux [DLL pour Windows x64](CONTRIBUTING.md#accélération-audio-facultative) sont fournies avec leurs sources. VoiceCloner les utilise automatiquement pour les entrées compatibles. La première accélère le traitement des WAV, les silences, le rééchantillonnage et les crêtes. La seconde répartit la détection des locuteurs sur le processeur pour les extraits de plus de 10 secondes et jusqu’à 10 minutes, avec un à quatre fils.
+
+En mode **Phrases et locuteurs** sur CPU, VoiceCloner peut préparer les modèles locaux pendant la récupération d’une vidéo et transcrire jusqu’à quatre tours de parole à la fois. Les extraits restent dans leur ordre d’origine. Ce mode utilise davantage de mémoire. Pour revenir au traitement séquentiel avec FFmpeg, définissez `VC_NATIVE_SPEECH=0` et `VC_NATIVE_AUDIO=0` avant le lancement. Une DLL absente ou incompatible déclenche automatiquement le repli de l’étape concernée. Consultez les [temps et pics de mémoire sur dialogue synthétique](docs/PERFORMANCE.md).
 
 Pour migrer vos projets, fermez l’application et sauvegardez ensemble `library.sqlite`, `Phrases-*`, `People`, `Voices` et `Studio`. Conservez les dossiers de sortie externes à leur emplacement sur ce poste. Sur un autre PC, utilisez les fichiers .vcln pour les voix et réimportez les extraits pour un nouveau tri. Les décisions d’un lot externe restent liées à son chemin sur le PC d’origine. Le manifeste JSON et le CSV UTF-8 sont produits lors de l’import et actualisés à la validation. Les décisions intermédiaires résident dans SQLite. Les champs inconnus restent vides. Les temps source sont en microsecondes, les durées et chevauchements en secondes. Une extraction conserve dans Source le WAV décodé de la plage choisie.
 

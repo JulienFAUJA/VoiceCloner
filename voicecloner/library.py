@@ -1,33 +1,49 @@
 """SQLite is authoritative. Manifests and published WAVs can be regenerated."""
 
-import csv
 import json
 import os
 import re
-import shutil
 import sqlite3
-import unicodedata
 from contextlib import closing, contextmanager
 from hashlib import sha256
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 
 from . import media
-from .config import HOME, digest, safe, uid, write_json
+from .config import HOME, digest, safe, staged_digest, uid, write_json
 from .progress import stage
+
+
+def _copy_digest(source, dest, expected=None):
+    """Verify the staged bytes against a known hash or the exact stream copied."""
+    original = sha256() if expected is None else None
+    with dest.open("x+b") as output:
+        while block := source.read(1024 * 1024):
+            if original is not None:
+                original.update(block)
+            output.write(block)
+        actual = staged_digest(output)
+    if actual != (original.hexdigest() if original is not None else expected):
+        raise OSError(Path(source.name).name)
+    return actual
+
+
+def _already_published(dest, expected):
+    if not dest.exists():
+        return False
+    if dest.is_symlink() or digest(dest) != expected:
+        raise FileExistsError(str(dest))
+    return True
 
 
 def copy_checked(source, dest, expected):
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
-        if dest.is_symlink() or digest(dest) != expected:
-            raise FileExistsError(str(dest))
+    if _already_published(dest, expected):
         return
     with TemporaryDirectory(dir=dest.parent) as tmp:
         staged = Path(tmp) / "copy"
-        shutil.copyfile(source, staged)
-        if digest(staged) != expected:
-            raise OSError(source.name)
+        with open(source, "rb") as stream:
+            _copy_digest(stream, staged, expected)
         os.link(staged, dest)
 
 
@@ -50,6 +66,19 @@ def discard_picture(folder, name):
     path = folder / name
     if path.is_file() and not path.is_symlink() and path.stem == "avatar-" + digest(path):
         path.unlink()
+
+
+def wav_duration(source):
+    from .native_audio import pcm_duration
+
+    duration = pcm_duration(source)
+    if duration is not None:
+        return duration
+    import soundfile as sf
+
+    if hasattr(source, "seek"):
+        source.seek(0)
+    return sf.info(source).duration
 
 
 class Library:
@@ -107,6 +136,8 @@ class Library:
 
     def new_folder(self, name):
         """Preserve the display name and reserve Windows device names on every OS."""
+        import unicodedata
+
         clean = (
             re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", unicodedata.normalize("NFC", name)).strip(" .")
             or "Personne"
@@ -168,6 +199,8 @@ class Library:
                 self.manifest(state)
 
     def save(self, name, portrait=None, reference=None, person=None):
+        import unicodedata
+
         name = unicodedata.normalize("NFC", name.strip())
         if not name or len(name) > 60:
             raise ValueError("Nom / Name · 1–60")
@@ -183,9 +216,7 @@ class Library:
             if path:
                 src = Path(path)
                 if field == "reference":
-                    import soundfile as sf
-
-                    if src.suffix.lower() != ".wav" or sf.info(src).frames <= 0:
+                    if src.suffix.lower() != ".wav" or wav_duration(src) <= 0:
                         raise ValueError("WAV ?")
                 else:
                     from .pictures import read_picture
@@ -249,6 +280,7 @@ class Library:
         with TemporaryDirectory(dir=parent, prefix=".batch-") as tmp:
             folder = Path(tmp) / "clips"
             folder.mkdir()
+            fingerprints = {}
             if direct:
                 items = media.scan_exports(source)
                 identity = sha256(os.path.normcase(str(Path(source).resolve())).encode())
@@ -263,17 +295,18 @@ class Library:
                 for i, path in enumerate(items, 1):
                     report(i * 90 // len(items), path.name)
                     identity.update(path.name.encode())
-                    identity.update(digest(path).encode())
                     name = f"Phrase-{i:04d}.wav"
                     dest = folder / name
                     if path.suffix.lower() == ".wav":
-                        import soundfile as sf
-
-                        length = sf.info(path).duration
-                        if length <= 0:
-                            raise ValueError(path.name)
-                        shutil.copyfile(path, dest)
+                        with path.open("rb") as stream:
+                            length = wav_duration(stream)
+                            if length <= 0:
+                                raise ValueError(path.name)
+                            stream.seek(0)
+                            fingerprints[name] = _copy_digest(stream, dest)
+                        identity.update(fingerprints[name].encode())
                     else:
+                        identity.update(digest(path).encode())
                         length = media.decode(path, dest)
                     extra = meta.get(path.relative_to(source).as_posix(), {})
                     rows.append(
@@ -287,7 +320,7 @@ class Library:
                 key = identity.hexdigest()[:32]
             else:
                 key = uid()
-                rows, overlaps = media.extract(folder, str(source), report, **options)
+                rows, overlaps = media.extract(folder, str(source), report, fingerprints=fingerprints, **options)
             if not rows:
                 raise ValueError("Aucun extrait / No clips")
             if not direct:
@@ -299,7 +332,7 @@ class Library:
                     status="pending",
                     person=None,
                     published=None,
-                    sha256=digest(folder / clip["path"]),
+                    sha256=fingerprints.get(clip["path"]) or digest(folder / clip["path"]),
                 )
                 if not direct and (i % 25 == 0 or i == len(rows)):
                     stage(report, "finalize", 90 * i / len(rows), count=len(rows))
@@ -330,6 +363,8 @@ class Library:
         return key
 
     def manifest(self, s, folder=None):
+        import csv
+
         folder = folder or self.project_dir(s["id"])
         write_json(folder / "manifest.json", s)
         pending = folder / (uid() + ".tmp")
@@ -377,12 +412,13 @@ class Library:
         return s
 
     def edit(self, key, revision, action, value=None, heard=None):
-        people = self.people()
         with self.db() as db:
             s = self._check(db, key, revision)
             clips, pos = s["clips"], s["cursor"]
+            if action in ("active", "assign"):
+                people = {row[0] for row in db.execute("SELECT id FROM people WHERE active")}
             if action == "active":
-                if not set(value) <= people.keys() or len(value) > 10:
+                if not set(value) <= people or len(value) > 10:
                     raise ValueError("10 maximum")
                 s["active"] = value
             elif action == "go":
@@ -402,7 +438,7 @@ class Library:
                         person=value if action == "assign" else None,
                         status="assigned" if action == "assign" else "rejected",
                     )
-                    order = [(pos + i) % len(clips) for i in range(1, len(clips))]
+                    order = ((pos + i) % len(clips) for i in range(1, len(clips)))
                     s["cursor"] = next((i for i in order if clips[i]["status"] == "pending"), None)
                 else:
                     raise ValueError("Écoute requise / Listen first")
@@ -418,10 +454,10 @@ class Library:
                 raise ValueError("Rechargez le lot / Reload the batch")
             if not any(c["status"] != "pending" or c["published"] for c in s["clips"]):
                 raise ValueError("Classez au moins un extrait / Review at least one clip")
+            source = self.project_dir(key)
             if s["plan"] is None:
                 plan = []
                 folders = dict(db.execute("SELECT id,COALESCE(directory,id) FROM people"))
-                source = self.project_dir(key)
                 if not source.is_dir():
                     raise FileNotFoundError(source)
                 for c in s["clips"]:
@@ -440,7 +476,7 @@ class Library:
         for i, (clip, target) in enumerate(zip(s["clips"], s["plan"], strict=True)):
             report(i * 95 // len(s["clips"]), clip["path"])
             if target:
-                copy_checked(self.project_dir(key) / clip["path"], safe(self.root, target), clip["sha256"])
+                copy_checked(source / clip["path"], safe(self.root, target), clip["sha256"])
             old = clip["published"]
             if old and old != target:
                 p = safe(self.root, old)
@@ -462,7 +498,22 @@ class Library:
         with TemporaryDirectory(dir=folder) as temp:
             path = Path(temp) / "reference.wav"
             media.concatenate(paths, path, report)
-            return self.save(self.people()[person]["name"], reference=path, person=person)
+            # The assembled WAV is already private and on the target volume. Link
+            # only this verified staging file, never one of the user's originals.
+            if wav_duration(path) <= 0:
+                raise ValueError("WAV ?")
+            fingerprint = digest(path)
+            name = f"reference-{fingerprint[:16]}.wav"
+            with self.db() as db:
+                updated = db.execute(
+                    "UPDATE people SET reference=? WHERE id=? AND active AND COALESCE(directory,id)=?",
+                    (name, person, folder.name),
+                )
+                if updated.rowcount != 1:
+                    raise ValueError("Fiche introuvable / Unknown person")
+                if not _already_published(folder / name, fingerprint):
+                    os.link(path, folder / name)
+        return person
 
     def voices(self):
         return self.rows(
